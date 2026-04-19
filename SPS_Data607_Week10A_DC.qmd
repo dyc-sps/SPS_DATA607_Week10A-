@@ -1,0 +1,337 @@
+---
+title: "SPS_Data607_Week10A_DC"
+format: html
+editor: visual
+author: "David Chen"
+---
+
+## Assignment: Sentiment Analysis with *Text Mining with R*
+
+In **Chapter 2** of *Text Mining with R*, the authors introduce **sentiment analysis**.\
+Your task is to **reproduce and extend** that example.
+
+#### Step 1 — Reproduce the Base Example
+
+-   Obtain the **primary example code from Chapter 2**.
+
+-   Create a **Quarto (`.qmd`) file** that successfully runs this code.
+
+-   Include a **proper citation** to the book and the original example code.
+
+#### Step 2 — Extend the Analysis
+
+Extend the original example in **two ways**:
+
+1.  **Use a different text corpus** of your choosing (e.g., news articles, book reviews, speeches, social media, etc.).
+
+2.  **Add at least one additional sentiment lexicon**, which may come from:
+
+    -   Another R package, or
+
+    -   A lexicon you locate through external research.
+
+You should clearly explain how the results differ from the original example.
+
+#### Deliverables
+
+Submit links to:
+
+-   A **Quarto (`.qmd`) file** in your GitHub repository
+
+-   The **rendered report on rpubs.com**
+
+You may complete this assignment **individually or in a small team**.
+
+```{r}
+#install.packages("tidytext")
+#install.packages("tidytext", dependencies = TRUE)
+```
+
+```{r}
+library(tidytext)
+
+get_sentiments("afinn")
+get_sentiments("bing")
+get_sentiments("nrc")
+
+```
+
+```{r}
+library(janeaustenr)
+library(dplyr)
+library(stringr)
+
+tidy_books <- austen_books() %>%
+  group_by(book) %>%
+  mutate(
+    linenumber = row_number(),
+    chapter = cumsum(str_detect(text, 
+                                regex("^chapter [\\divxlc]", 
+                                      ignore_case = TRUE)))) %>%
+  ungroup() %>%
+  unnest_tokens(word, text)
+
+nrc_joy <- get_sentiments("nrc") %>% 
+  filter(sentiment == "joy")
+
+tidy_books %>%
+  filter(book == "Emma") %>%
+  inner_join(nrc_joy) %>%
+  count(word, sort = TRUE)
+```
+
+```{r}
+```
+
+```{r}
+library(tidyr)
+
+jane_austen_sentiment <- tidy_books %>%
+  inner_join(get_sentiments("bing")) %>%
+  count(book, index = linenumber %/% 80, sentiment) %>%
+  pivot_wider(names_from = sentiment, values_from = n, values_fill = 0) %>%
+  mutate(sentiment = positive - negative)
+```
+
+```{r}
+```
+
+```{r}
+
+library(ggplot2)
+
+ggplot(jane_austen_sentiment, aes(index, sentiment, fill = book)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~book, ncol = 2, scales = "free_x")
+```
+
+```{r}
+pride_prejudice <- tidy_books %>% 
+  filter(book == "Pride & Prejudice")
+pride_prejudice
+```
+
+```{r}
+afinn <- pride_prejudice %>% 
+  inner_join(get_sentiments("afinn")) %>% 
+  group_by(index = linenumber %/% 80) %>% 
+  summarise(sentiment = sum(value)) %>% 
+  mutate(method = "AFINN")
+
+bing_and_nrc <- bind_rows(
+  pride_prejudice %>% 
+    inner_join(get_sentiments("bing")) %>%
+    mutate(method = "Bing et al."),
+  pride_prejudice %>% 
+    inner_join(get_sentiments("nrc") %>% 
+                 filter(sentiment %in% c("positive", 
+                                         "negative"))
+    ) %>%
+    mutate(method = "NRC")) %>%
+  count(method, index = linenumber %/% 80, sentiment) %>%
+  pivot_wider(names_from = sentiment,
+              values_from = n,
+              values_fill = 0) %>% 
+  mutate(sentiment = positive - negative)
+
+```
+
+```{r}
+bind_rows(afinn, 
+          bing_and_nrc) %>%
+  ggplot(aes(index, sentiment, fill = method)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~method, ncol = 1, scales = "free_y")
+```
+
+```{r}
+
+get_sentiments("nrc") %>% 
+  filter(sentiment %in% c("positive", "negative")) %>% 
+  count(sentiment)
+```
+
+```{r}
+
+get_sentiments("bing") %>% 
+  count(sentiment)
+```
+
+```{r}
+bing_word_counts <- tidy_books %>%
+  inner_join(get_sentiments("bing")) %>%
+  count(word, sentiment, sort = TRUE) %>%
+  ungroup()
+
+bing_word_counts
+```
+
+```{r}
+bing_word_counts %>%
+  group_by(sentiment) %>%
+  slice_max(n, n = 10) %>% 
+  ungroup() %>%
+  mutate(word = reorder(word, n)) %>%
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~sentiment, scales = "free_y") +
+  labs(x = "Contribution to sentiment",
+       y = NULL)
+```
+
+```{r}
+custom_stop_words <- bind_rows(tibble(word = c("miss"),  
+                                      lexicon = c("custom")), 
+                               stop_words)
+
+custom_stop_words
+```
+
+```{r fig.width=10, fig.height=8}
+library(wordcloud)
+
+tidy_books %>%
+  anti_join(stop_words) %>%
+  count(word) %>%
+  with(wordcloud(word, n, max.words = 100))
+```
+
+```{r fig.width=10, fig.height=8}
+library(reshape2)
+
+tidy_books %>%
+  inner_join(get_sentiments("bing")) %>%
+  count(word, sentiment, sort = TRUE) %>%
+  acast(word ~ sentiment, value.var = "n", fill = 0) %>%
+  comparison.cloud(colors = c("gray20", "gray80"),
+                   max.words = 100)
+```
+
+```{r}
+p_and_p_sentences <- tibble(text = prideprejudice) %>% 
+  unnest_tokens(sentence, text, token = "sentences")
+```
+
+```{r}
+p_and_p_sentences$sentence[2]
+```
+
+```{r}
+austen_chapters <- austen_books() %>%
+  group_by(book) %>%
+  unnest_tokens(chapter, text, token = "regex", 
+                pattern = "Chapter|CHAPTER [\\dIVXLC]") %>%
+  ungroup()
+
+austen_chapters %>% 
+  group_by(book) %>% 
+  summarise(chapters = n())
+```
+
+```{r}
+bingnegative <- get_sentiments("bing") %>% 
+  filter(sentiment == "negative")
+
+wordcounts <- tidy_books %>%
+  group_by(book, chapter) %>%
+  summarize(words = n())
+
+tidy_books %>%
+  semi_join(bingnegative) %>%
+  group_by(book, chapter) %>%
+  summarize(negativewords = n()) %>%
+  left_join(wordcounts, by = c("book", "chapter")) %>%
+  mutate(ratio = negativewords/words) %>%
+  filter(chapter != 0) %>%
+  slice_max(ratio, n = 1) %>% 
+  ungroup()
+```
+
+## Step 2: Add one additional sentiment lexicon
+ 
+The Loughran lexicon is accessed via get_sentiments("loughran") from the textdata package.
+
+```{r}
+
+#install.packages("gutenbergr")
+library(gutenbergr)
+```
+```{r}
+get_sentiments("loughran")
+```
+
+
+```{r}
+gutenberg_get_mirror()
+```
+
+```{r}
+gutenberg_works(title == "Breaking Away; or, The Fortunes of a Student")
+```
+```{r}
+options(gutenbergr_cache_type = "Breaking Away; or, The Fortunes of a Student")
+breakingaway <- gutenberg_download(22433)
+```
+
+```{r}
+#austen_books()
+
+ba_books <- breakingaway %>%
+  group_by(gutenberg_id) %>%
+  mutate(
+    linenumber = row_number(),
+    chapter = cumsum(str_detect(text, 
+                                regex("^chapter [\\divxlc]", 
+                                      ignore_case = TRUE)))) %>%
+  ungroup() %>%
+  unnest_tokens(word, text)
+
+
+```
+```{r}
+# ba_books %>%
+#   inner_join(get_sentiments("loughran")) %>%
+#   count(word, sentiment, sort = TRUE) %>%
+#   acast(word ~ sentiment, value.var = "n", fill = 0) %>%
+#   comparison.cloud(colors = c("gray20", "gray80"),
+#                    max.words = 100)
+```
+```{r}
+loughran_counts <- ba_books %>%
+  inner_join(get_sentiments("loughran")) %>%
+  count(word, sentiment, sort = TRUE) %>%
+  ungroup()
+
+loughran_counts
+```
+```{r}
+loughran_counts %>%
+  group_by(sentiment) %>%
+  slice_max(n, n = 10) %>% 
+  ungroup() %>%
+  mutate(word = reorder(word, n)) %>%
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~sentiment, scales = "free_y") +
+  labs(x = "Contribution to sentiment",
+       y = NULL)
+```
+```{r fig.width=10, fig.height=8}
+ba_books %>%
+  anti_join(stop_words) %>%
+  count(word) %>%
+  with(wordcloud(word, n, max.words = 100))
+```
+
+#### Conclusion
+
+the Loughran lexicon is domain-specific and was designed primarily for financial and business text. Unlike the other lexicons, it avoids general emotional interpretations and instead classifies words into categories such as positive, negative, uncertainty, litigious, modal, and constraining. Because of this design, Loughran often produces very different results when applied to general text, as many words considered emotional in other lexicons are neutral in financial contexts.
+
+### LLMS used:
+
+• OpenAI. (2025). ChatGPT (Version 5.2) \[Large language model\]. https://chat.openai.com. Accessed Apr 18, 2026.
+
+# References
+
+"Text Mining with R: A Tidy Approach" was written by Julia Silge and David Robinson. 
+It was last built on 2025-04-07. www.tidytextmining.com/sentiment    https://www.gutenberg.org/ebooks/22433
